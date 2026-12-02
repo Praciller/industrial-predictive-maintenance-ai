@@ -29,10 +29,10 @@ class ModelBundle:
 
 def asset_chronological_split(data: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
     """Hold out the latest-starting asset; the test period begins after all training data."""
-    assets = sorted(data["machine_id"].unique())
-    if len(assets) < 2:
+    asset_starts = data.groupby("machine_id")["timestamp"].min()
+    if len(asset_starts) < 2:
         raise ValueError("at least two distinct assets are required")
-    test_asset = assets[-1]
+    test_asset = asset_starts.sort_index(ascending=False).idxmax()
     train = data.loc[data["machine_id"] != test_asset].copy()
     test = data.loc[data["machine_id"] == test_asset].copy()
     # Keep every training timestamp strictly earlier than the first test timestamp.

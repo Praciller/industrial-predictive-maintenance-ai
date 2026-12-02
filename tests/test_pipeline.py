@@ -37,6 +37,23 @@ def test_asset_split_is_strict_and_has_no_machine_overlap():
     assert set(train.machine_id).isdisjoint(test.machine_id)
 
 
+def test_asset_split_selects_latest_start_independent_of_machine_id():
+    data = pd.DataFrame(
+        {
+            "machine_id": ["a-newer", "z-older", "z-older", "a-newer"],
+            "timestamp": pd.to_datetime(
+                ["2025-02-02", "2025-01-01", "2025-01-02", "2025-02-01"], utc=True
+            ),
+        }
+    )
+
+    train, test = asset_chronological_split(data)
+
+    assert train.machine_id.tolist() == ["z-older", "z-older"]
+    assert test.machine_id.tolist() == ["a-newer", "a-newer"]
+    assert train.timestamp.max() < test.timestamp.min()
+
+
 def test_metrics_denominators_and_training_reproducibility():
     result = evaluate(np.array([0, 0, 1, 1]), np.array([0.1, 0.8, 0.7, 0.9]))
     assert result["confusion_matrix"] == {"tn": 1, "fp": 1, "fn": 0, "tp": 2}

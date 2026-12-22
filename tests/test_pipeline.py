@@ -63,3 +63,17 @@ def test_metrics_denominators_and_training_reproducibility():
     model_b, xb, tb = train_model(data)
     np.testing.assert_array_equal(model_a.predict_proba(xa), model_b.predict_proba(xb))
     pd.testing.assert_frame_equal(ta, tb)
+
+
+def test_shuffling_preserves_holdout_rows_scores_and_metrics():
+    data = generate_synthetic_data(hours=24 * 45)
+    model, features, truth = train_model(data)
+    shuffled_model, shuffled_features, shuffled_truth = train_model(
+        data.sample(frac=1, random_state=17).reset_index(drop=True)
+    )
+    pd.testing.assert_frame_equal(features, shuffled_features)
+    pd.testing.assert_frame_equal(truth, shuffled_truth)
+    scores = model.predict_proba(features)
+    shuffled_scores = shuffled_model.predict_proba(shuffled_features)
+    np.testing.assert_allclose(scores, shuffled_scores)
+    assert evaluate(truth[LABEL], scores) == evaluate(shuffled_truth[LABEL], shuffled_scores)

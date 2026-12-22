@@ -42,6 +42,7 @@ def test_predict_rejects_extra_and_naive_timestamp(monkeypatch, tmp_path):
     assert client.post("/predict", json={**body, "extra": 1}).status_code == 422
     assert client.post("/predict", json=body).status_code == 422
 
+
 def test_predict_with_explicit_trusted_local_model(monkeypatch, tmp_path):
     import joblib
 

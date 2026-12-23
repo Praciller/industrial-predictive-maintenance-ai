@@ -37,9 +37,7 @@ def test_published_evidence_matches_computed_holdout(tmp_path):
     saved = json.loads(output.read_text(encoding="utf-8"))
     assert saved == evidence
     published = json.loads(
-        (Path(__file__).resolve().parents[1] / "static" / "data.json").read_text(
-            encoding="utf-8"
-        )
+        (Path(__file__).resolve().parents[1] / "static" / "data.json").read_text(encoding="utf-8")
     )
     # Scikit-learn probabilities can vary slightly across Windows/Linux even
     # with a fixed random seed. Compare independently recomputed scores with
@@ -63,11 +61,13 @@ def test_published_evidence_matches_computed_holdout(tmp_path):
         # Published metrics must agree with published scores and with the
         # recomputed holdout confusion counts, never just a claimed chart.
         metrics_from_public_scores = evaluate(truth, published_scores)
-        assert actual_source["metrics"]["confusion_matrix"] == (
-            metrics_from_public_scores["confusion_matrix"]
+        assert (
+            actual_source["metrics"]["confusion_matrix"]
+            == (metrics_from_public_scores["confusion_matrix"])
         )
-        assert actual_source["metrics"]["confusion_matrix"] == (
-            recomputed_source["metrics"]["confusion_matrix"]
+        assert (
+            actual_source["metrics"]["confusion_matrix"]
+            == (recomputed_source["metrics"]["confusion_matrix"])
         )
         for metric in ("precision", "recall", "f1", "pr_auc_average_precision"):
             assert actual_source["metrics"][metric] == pytest.approx(

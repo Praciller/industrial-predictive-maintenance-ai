@@ -42,6 +42,7 @@ def test_predict_rejects_extra_and_naive_timestamp(monkeypatch, tmp_path):
     assert client.post("/predict", json={**body, "extra": 1}).status_code == 422
     assert client.post("/predict", json=body).status_code == 422
 
+
 def test_predict_with_explicit_trusted_local_model(monkeypatch, tmp_path):
     import joblib
 
@@ -69,3 +70,23 @@ def test_predict_with_explicit_trusted_local_model(monkeypatch, tmp_path):
     assert body["status"] == "ok"
     assert body["machine_id"] == "machine_01"
     assert 0.0 <= body["failure_next_24h_score"] <= 1.0
+
+
+def test_prediction_uses_training_window_and_rejects_unrelated_history():
+    import pandas as pd
+
+    from industrial_pm.data import LABEL, generate_synthetic_data
+    from industrial_pm.features import make_features
+
+    api, client = _api_client()
+    data = generate_synthetic_data(hours=72)
+    window = data.loc[data.machine_id == "machine_01"].head(6)
+    expected, _ = make_features(window)
+    rows = window.drop(columns=[LABEL]).to_dict("records")
+    for row in rows:
+        row["timestamp"] = row["timestamp"].isoformat()
+    body = {**rows[-1], "history": rows[:-1]}
+    actual = api.prediction_features(api.PredictionInput(**body))
+    pd.testing.assert_frame_equal(actual, expected.tail(1).reset_index(drop=True))
+    for invalid in (rows[-1], rows[0], {**rows[-2], "machine_id": "other"}):
+        assert client.post("/predict", json={**body, "history": [invalid]}).status_code == 422

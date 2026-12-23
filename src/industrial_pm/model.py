@@ -15,7 +15,7 @@ from sklearn.metrics import (
     recall_score,
 )
 
-from industrial_pm.features import FEATURE_COLUMNS, make_features
+from industrial_pm.features import FEATURE_COLUMNS, feature_rows, make_features
 
 
 @dataclass
@@ -29,10 +29,10 @@ class ModelBundle:
 
 def asset_chronological_split(data: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
     """Hold out the latest-starting asset; the test period begins after all training data."""
-    assets = sorted(data["machine_id"].unique())
-    if len(assets) < 2:
+    asset_starts = data.groupby("machine_id")["timestamp"].min()
+    if len(asset_starts) < 2:
         raise ValueError("at least two distinct assets are required")
-    test_asset = assets[-1]
+    test_asset = asset_starts.sort_index(ascending=False).idxmax()
     train = data.loc[data["machine_id"] != test_asset].copy()
     test = data.loc[data["machine_id"] == test_asset].copy()
     # Keep every training timestamp strictly earlier than the first test timestamp.
@@ -49,14 +49,14 @@ def asset_chronological_split(data: pd.DataFrame) -> tuple[pd.DataFrame, pd.Data
 def train_model(data: pd.DataFrame) -> tuple[ModelBundle, pd.DataFrame, pd.DataFrame]:
     train, test = asset_chronological_split(data)
     x_train, y_train = make_features(train)
-    x_test, _ = make_features(test)
+    x_test, test = feature_rows(test)
     if y_train.nunique() < 2:
         raise ValueError("training set must contain both label classes")
     model = HistGradientBoostingClassifier(
         max_iter=100, max_leaf_nodes=15, l2_regularization=1.0, random_state=42
     )
     model.fit(x_train[FEATURE_COLUMNS], y_train)
-    return ModelBundle(model, FEATURE_COLUMNS), x_test, test.reset_index(drop=True)
+    return ModelBundle(model, FEATURE_COLUMNS), x_test, test
 
 
 def heuristic_scores(data: pd.DataFrame) -> np.ndarray:

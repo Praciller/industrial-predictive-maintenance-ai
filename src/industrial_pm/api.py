@@ -8,15 +8,15 @@ from pathlib import Path
 import joblib
 import pandas as pd
 from fastapi import FastAPI
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from industrial_pm.features import FEATURE_COLUMNS
+from industrial_pm.features import feature_rows
 
 app = FastAPI(title="Industrial PM synthetic demo", version="0.1.0")
 MODEL_PATH = Path(os.environ.get("INDUSTRIAL_PM_MODEL", "artifacts/model.joblib"))
 
 
-class PredictionInput(BaseModel):
+class Reading(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     machine_id: str = Field(min_length=1, max_length=64)
     timestamp: str
@@ -34,6 +34,31 @@ class PredictionInput(BaseModel):
         return value
 
 
+class PredictionInput(Reading):
+    history: list[Reading] = Field(default_factory=list, max_length=5)
+
+    @model_validator(mode="after")
+    def check_history(self) -> PredictionInput:
+        previous = pd.Timestamp(self.timestamp)
+        for reading in reversed(self.history):
+            if reading.machine_id != self.machine_id:
+                raise ValueError("history must belong to the same machine")
+            current = pd.Timestamp(reading.timestamp)
+            if previous - current != pd.Timedelta(hours=1):
+                raise ValueError("history must contain consecutive preceding hourly readings")
+            previous = current
+        return self
+
+
+def prediction_features(payload: PredictionInput) -> pd.DataFrame:
+    rows = [item.model_dump() for item in payload.history]
+    rows.append(payload.model_dump(exclude={"history"}))
+    frame = pd.DataFrame(rows)
+    frame["timestamp"] = [pd.Timestamp(value) for value in frame["timestamp"]]
+    features, _ = feature_rows(frame)
+    return features.tail(1).reset_index(drop=True)
+
+
 @app.get("/health")
 def health() -> dict:
     return {"status": "ok", "model_available": MODEL_PATH.is_file()}
@@ -45,9 +70,7 @@ def predict(payload: PredictionInput) -> dict:
         return {"status": "unavailable", "reason": "model artifact is not available"}
     timestamp = pd.Timestamp(payload.timestamp)
     bundle = joblib.load(MODEL_PATH)
-    row = {name: getattr(payload, name) for name in ("vibration", "temperature", "current", "rpm")}
-    feature_values = {**row, **{f"{name}_mean_6h": row[name] for name in row}}
-    features = pd.DataFrame([feature_values], columns=FEATURE_COLUMNS)
+    features = prediction_features(payload)
     return {
         "status": "ok",
         "machine_id": payload.machine_id,

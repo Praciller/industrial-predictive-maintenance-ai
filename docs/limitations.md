@@ -6,7 +6,7 @@
 - One simulated event can contribute up to 24 positive hourly labels, so adjacent rows are dependent. Confusion-matrix denominators count rows, not independent failure incidents.
 - Average precision is used as the PR-AUC summary. No threshold tuning, uncertainty interval, calibration, cost model, or operational decision analysis is included.
 - The fixed heuristic thresholds are illustrative and are not sourced from engineering limits. The endpoint's score is not a calibrated probability.
-- The API stores no history. Callers can send up to five preceding hourly readings in `history`; with fewer than five, the six-hour rolling means cover a shorter window than most training rows, and with none they equal the current reading. The response does not flag a partial window. Even with full history, do not interpret the API's score as a validated inference result.
+- The API stores no history. Callers can send up to five preceding hourly readings in `history`; with fewer than five, the six-hour rolling means cover a shorter window than most training rows, and with none they equal the current reading. The response marks both cases with `history_complete: false`. Even with full history, do not interpret the API's score as a validated inference result.
 - The optional API loads a local joblib/pickle model artifact. Pickle deserialization can execute code: load only trusted, locally generated artifacts. Never expose artifact upload/path selection to an untrusted caller.
 - Missingness, drift, maintenance actions, competing risks, downtime, delayed labels, and data quality failures are not modeled.
 

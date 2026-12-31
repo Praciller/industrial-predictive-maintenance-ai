@@ -21,6 +21,7 @@ from industrial_pm.model import ModelBundle
 
 app = FastAPI(title="Industrial PM synthetic demo", version="0.1.0")
 MODEL_PATH = Path(os.environ.get("INDUSTRIAL_PM_MODEL", "artifacts/model.joblib"))
+FULL_HISTORY = 5  # Prior readings that, with the current one, fill the six-observation window.
 _model_lock = Lock()
 
 
@@ -54,7 +55,7 @@ class Reading(BaseModel):
 
 
 class PredictionInput(Reading):
-    history: list[Reading] = Field(default_factory=list, max_length=5)
+    history: list[Reading] = Field(default_factory=list, max_length=FULL_HISTORY)
 
     @model_validator(mode="after")
     def check_history(self) -> PredictionInput:
@@ -106,4 +107,5 @@ def predict(payload: PredictionInput) -> dict:
         "machine_id": payload.machine_id,
         "timestamp": timestamp.isoformat(),
         "failure_next_24h_score": float(bundle.predict_proba(features)[0]),
+        "history_complete": len(payload.history) == FULL_HISTORY,
     }

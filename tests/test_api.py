@@ -190,3 +190,19 @@ def test_model_added_after_first_request_is_picked_up(monkeypatch, tmp_path):
     assert client.post("/predict", json=_reading()).json()["status"] == "unavailable"
     path.touch()
     assert client.post("/predict", json=_reading()).json()["status"] == "ok"
+
+
+@pytest.mark.parametrize("prior_hours", range(6))
+def test_response_reports_whether_history_was_complete(monkeypatch, tmp_path, prior_hours):
+    api, client = _api_client()
+    path = tmp_path / "model.joblib"
+    path.touch()
+    monkeypatch.setattr(api, "MODEL_PATH", path)
+    monkeypatch.setattr(api.joblib, "load", lambda source: _StubModel())
+    history = [
+        _reading(timestamp=f"2025-01-01T{hour:02d}:00:00Z") for hour in range(6 - prior_hours, 6)
+    ]
+    body = _reading(timestamp="2025-01-01T06:00:00Z", history=history)
+    response = client.post("/predict", json=body)
+    assert response.status_code == 200
+    assert response.json()["history_complete"] is (prior_hours == 5)

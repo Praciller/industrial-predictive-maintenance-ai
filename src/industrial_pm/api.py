@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import json
 import os
+from functools import lru_cache
 from pathlib import Path
+from threading import Lock
 
 import joblib
 import pandas as pd
@@ -15,9 +17,11 @@ from fastapi.exceptions import RequestValidationError
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from industrial_pm.features import feature_rows
+from industrial_pm.model import ModelBundle
 
 app = FastAPI(title="Industrial PM synthetic demo", version="0.1.0")
 MODEL_PATH = Path(os.environ.get("INDUSTRIAL_PM_MODEL", "artifacts/model.joblib"))
+_model_lock = Lock()
 
 
 @app.exception_handler(RequestValidationError)
@@ -74,6 +78,17 @@ def prediction_features(payload: PredictionInput) -> pd.DataFrame:
     return features.tail(1).reset_index(drop=True)
 
 
+@lru_cache(maxsize=1)
+def _read_model(path: Path) -> ModelBundle:
+    return joblib.load(path)
+
+
+def load_model(path: Path) -> ModelBundle:
+    """Load the model on first use and reuse it; the lock stops concurrent first loads."""
+    with _model_lock:
+        return _read_model(path)
+
+
 @app.get("/health")
 def health() -> dict:
     return {"status": "ok", "model_available": MODEL_PATH.is_file()}
@@ -84,7 +99,7 @@ def predict(payload: PredictionInput) -> dict:
     if not MODEL_PATH.is_file():
         return {"status": "unavailable", "reason": "model artifact is not available"}
     timestamp = pd.Timestamp(payload.timestamp)
-    bundle = joblib.load(MODEL_PATH)
+    bundle = load_model(MODEL_PATH)
     features = prediction_features(payload)
     return {
         "status": "ok",

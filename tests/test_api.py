@@ -152,3 +152,41 @@ def test_rejected_input_that_cannot_be_echoed_returns_422(body):
     response = _post_raw(api, body)
     assert response.status_code == 422
     assert response.json()["detail"]
+
+
+class _StubModel:
+    def predict_proba(self, features):
+        return [0.5] * len(features)
+
+
+def test_model_is_loaded_once_across_concurrent_requests(monkeypatch, tmp_path):
+    import time
+    from concurrent.futures import ThreadPoolExecutor
+
+    api, client = _api_client()
+    path = tmp_path / "model.joblib"
+    path.touch()
+    loads = []
+
+    def slow_load(source):
+        loads.append(source)
+        time.sleep(0.1)
+        return _StubModel()
+
+    monkeypatch.setattr(api, "MODEL_PATH", path)
+    monkeypatch.setattr(api.joblib, "load", slow_load)
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        responses = list(pool.map(lambda _: client.post("/predict", json=_reading()), range(4)))
+    responses.append(client.post("/predict", json=_reading()))
+    assert [response.json()["status"] for response in responses] == ["ok"] * 5
+    assert loads == [path]
+
+
+def test_model_added_after_first_request_is_picked_up(monkeypatch, tmp_path):
+    api, client = _api_client()
+    path = tmp_path / "model.joblib"
+    monkeypatch.setattr(api, "MODEL_PATH", path)
+    monkeypatch.setattr(api.joblib, "load", lambda source: _StubModel())
+    assert client.post("/predict", json=_reading()).json()["status"] == "unavailable"
+    path.touch()
+    assert client.post("/predict", json=_reading()).json()["status"] == "ok"

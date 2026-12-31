@@ -24,7 +24,7 @@ uv sync --extra api
 uv run uvicorn industrial_pm.api:app --app-dir src
 ```
 
-`GET /health` reports service and artifact availability. `POST /predict` accepts a strict JSON sensor record and requires an offset-aware UTC timestamp. Without `artifacts/model.joblib`, prediction returns `{"status":"unavailable", ...}`. With an artifact, it returns a model score, not a calibrated probability or validated risk estimate. Optional `history` accepts up to five preceding hourly sensor records for the same machine, oldest first. Training and inference use the same six-observation transform. Omitting history produces a one-reading cold start. Supply all five prior hours to reproduce a full window; `history_complete` in the response is `true` only then.
+`GET /health` reports service and artifact availability. `POST /predict` accepts a strict JSON sensor record and requires an offset-aware UTC timestamp. Without `artifacts/model.joblib`, prediction returns HTTP 503 with `{"status":"unavailable", ...}`, while `/health` still returns 200 with `model_available: false`. With an artifact, it returns a model score, not a calibrated probability or validated risk estimate. Optional `history` accepts up to five preceding hourly sensor records for the same machine, oldest first. Training and inference use the same six-observation transform. Omitting history produces a one-reading cold start. Supply all five prior hours to reproduce a full window; `history_complete` in the response is `true` only then.
 
 ## What this demonstrates
 

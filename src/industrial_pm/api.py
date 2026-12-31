@@ -14,6 +14,7 @@ from fastapi import FastAPI, Request, Response
 from fastapi.encoders import jsonable_encoder
 from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from industrial_pm.features import feature_rows
@@ -95,10 +96,16 @@ def health() -> dict:
     return {"status": "ok", "model_available": MODEL_PATH.is_file()}
 
 
-@app.post("/predict")
-def predict(payload: PredictionInput) -> dict:
+@app.post(
+    "/predict",
+    response_model=dict,
+    responses={503: {"description": "The model artifact is not available."}},
+)
+def predict(payload: PredictionInput) -> dict | JSONResponse:
     if not MODEL_PATH.is_file():
-        return {"status": "unavailable", "reason": "model artifact is not available"}
+        return JSONResponse(
+            {"status": "unavailable", "reason": "model artifact is not available"}, status_code=503
+        )
     timestamp = pd.Timestamp(payload.timestamp)
     bundle = load_model(MODEL_PATH)
     features = prediction_features(payload)

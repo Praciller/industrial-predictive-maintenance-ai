@@ -26,8 +26,14 @@ def test_predict_is_unavailable_without_artifact(monkeypatch, tmp_path):
             "rpm": 1500.0,
         },
     )
-    assert response.status_code == 200
-    assert response.json()["status"] == "unavailable"
+    assert response.status_code == 503
+    assert response.json() == {
+        "status": "unavailable",
+        "reason": "model artifact is not available",
+    }
+    health = client.get("/health")
+    assert health.status_code == 200
+    assert health.json() == {"status": "ok", "model_available": False}
 
 
 def test_predict_rejects_extra_and_naive_timestamp(monkeypatch, tmp_path):

@@ -1,3 +1,5 @@
+import json
+
 import pytest
 
 
@@ -90,3 +92,63 @@ def test_prediction_uses_training_window_and_rejects_unrelated_history():
     pd.testing.assert_frame_equal(actual, expected.tail(1).reset_index(drop=True))
     for invalid in (rows[-1], rows[0], {**rows[-2], "machine_id": "other"}):
         assert client.post("/predict", json={**body, "history": [invalid]}).status_code == 422
+
+
+def _reading(**overrides):
+    return {
+        "machine_id": "machine_01",
+        "timestamp": "2025-01-01T01:00:00Z",
+        "vibration": 2.0,
+        "temperature": 68.0,
+        "current": 14.0,
+        "rpm": 1500.0,
+        **overrides,
+    }
+
+
+def _post_raw(api, body):
+    """Send escaped JSON and report server errors as 500, as a deployed server would."""
+    from fastapi.testclient import TestClient
+
+    client = TestClient(api.app, raise_server_exceptions=False)
+    return client.post(
+        "/predict", content=json.dumps(body), headers={"content-type": "application/json"}
+    )
+
+
+@pytest.mark.parametrize(
+    "timestamp",
+    [
+        "NaT",
+        "nan",
+        "",
+        "not a timestamp",
+        "2025-02-30T00:00:00Z",
+        "2025-01-01T25:00:00Z",
+        "99999-01-01T00:00:00Z",
+        "2025-01-01T00:00:00",
+        "2025-01-01T00:00:00+07:00",
+        "\ud83d",
+    ],
+)
+def test_invalid_timestamps_return_422(timestamp):
+    api, _ = _api_client()
+    for body in (
+        _reading(timestamp=timestamp),
+        _reading(history=[_reading(timestamp=timestamp)]),
+    ):
+        response = _post_raw(api, body)
+        assert response.status_code == 422
+        assert response.json()["detail"][0]["loc"][-1] == "timestamp"
+
+
+@pytest.mark.parametrize(
+    "body",
+    [_reading(rpm=float("nan")), _reading(machine_id="\ud83d"), {**_reading(), "\ud83d": 1}],
+    ids=["nan-sensor", "surrogate-machine-id", "surrogate-extra-key"],
+)
+def test_rejected_input_that_cannot_be_echoed_returns_422(body):
+    api, _ = _api_client()
+    response = _post_raw(api, body)
+    assert response.status_code == 422
+    assert response.json()["detail"]

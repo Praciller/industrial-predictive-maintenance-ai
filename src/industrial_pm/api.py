@@ -2,18 +2,33 @@
 
 from __future__ import annotations
 
+import json
 import os
 from pathlib import Path
 
 import joblib
 import pandas as pd
-from fastapi import FastAPI
+from fastapi import FastAPI, Request, Response
+from fastapi.encoders import jsonable_encoder
+from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.exceptions import RequestValidationError
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from industrial_pm.features import feature_rows
 
 app = FastAPI(title="Industrial PM synthetic demo", version="0.1.0")
 MODEL_PATH = Path(os.environ.get("INDUSTRIAL_PM_MODEL", "artifacts/model.joblib"))
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_error(request: Request, exc: RequestValidationError) -> Response:
+    """Return 422 even when the rejected input cannot be echoed back as JSON."""
+    try:
+        return await request_validation_exception_handler(request, exc)
+    except ValueError:  # Lone surrogates and NaN/Infinity cannot be encoded.
+        errors = [{k: v for k, v in error.items() if k != "input"} for error in exc.errors()]
+        content = json.dumps({"detail": jsonable_encoder(errors)})
+        return Response(content, status_code=422, media_type="application/json")
 
 
 class Reading(BaseModel):

@@ -2,18 +2,39 @@
 
 from __future__ import annotations
 
+import json
 import os
+from functools import lru_cache
 from pathlib import Path
+from threading import Lock
 
 import joblib
 import pandas as pd
-from fastapi import FastAPI
+from fastapi import FastAPI, Request, Response
+from fastapi.encoders import jsonable_encoder
+from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from industrial_pm.features import feature_rows
+from industrial_pm.model import ModelBundle
 
 app = FastAPI(title="Industrial PM synthetic demo", version="0.1.0")
 MODEL_PATH = Path(os.environ.get("INDUSTRIAL_PM_MODEL", "artifacts/model.joblib"))
+FULL_HISTORY = 5  # Prior readings that, with the current one, fill the six-observation window.
+_model_lock = Lock()
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_error(request: Request, exc: RequestValidationError) -> Response:
+    """Return 422 even when the rejected input cannot be echoed back as JSON."""
+    try:
+        return await request_validation_exception_handler(request, exc)
+    except ValueError:  # Lone surrogates and NaN/Infinity cannot be encoded.
+        errors = [{k: v for k, v in error.items() if k != "input"} for error in exc.errors()]
+        content = json.dumps({"detail": jsonable_encoder(errors)})
+        return Response(content, status_code=422, media_type="application/json")
 
 
 class Reading(BaseModel):
@@ -35,7 +56,7 @@ class Reading(BaseModel):
 
 
 class PredictionInput(Reading):
-    history: list[Reading] = Field(default_factory=list, max_length=5)
+    history: list[Reading] = Field(default_factory=list, max_length=FULL_HISTORY)
 
     @model_validator(mode="after")
     def check_history(self) -> PredictionInput:
@@ -59,21 +80,39 @@ def prediction_features(payload: PredictionInput) -> pd.DataFrame:
     return features.tail(1).reset_index(drop=True)
 
 
+@lru_cache(maxsize=1)
+def _read_model(path: Path) -> ModelBundle:
+    return joblib.load(path)
+
+
+def load_model(path: Path) -> ModelBundle:
+    """Load the model on first use and reuse it; the lock stops concurrent first loads."""
+    with _model_lock:
+        return _read_model(path)
+
+
 @app.get("/health")
 def health() -> dict:
     return {"status": "ok", "model_available": MODEL_PATH.is_file()}
 
 
-@app.post("/predict")
-def predict(payload: PredictionInput) -> dict:
+@app.post(
+    "/predict",
+    response_model=dict,
+    responses={503: {"description": "The model artifact is not available."}},
+)
+def predict(payload: PredictionInput) -> dict | JSONResponse:
     if not MODEL_PATH.is_file():
-        return {"status": "unavailable", "reason": "model artifact is not available"}
+        return JSONResponse(
+            {"status": "unavailable", "reason": "model artifact is not available"}, status_code=503
+        )
     timestamp = pd.Timestamp(payload.timestamp)
-    bundle = joblib.load(MODEL_PATH)
+    bundle = load_model(MODEL_PATH)
     features = prediction_features(payload)
     return {
         "status": "ok",
         "machine_id": payload.machine_id,
         "timestamp": timestamp.isoformat(),
         "failure_next_24h_score": float(bundle.predict_proba(features)[0]),
+        "history_complete": len(payload.history) == FULL_HISTORY,
     }
